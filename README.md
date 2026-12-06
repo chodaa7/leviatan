@@ -1,6 +1,6 @@
 # Leviatan
 
-Mali stoni ekran na Arduino Uno-u. Prinesi RFID karticu i ekran ti kaže koja je vrsta zmaja: svaka kartica uvek dobija istog zmaja. Kad ne radiš ništa sa karticama, ekran prikazuje vreme i pesmu koja svira na računaru. Kad pričaš sa Jarvisom (glasovnim asistentom), prikazuje šta je čuo i šta radi.
+Mali stoni ekran na Arduino Uno-u. Prinesi RFID karticu i ekran ti kaže koja je vrsta zmaja: svaka kartica uvek dobija istog zmaja. Bela kartica je i ključ za **zmaja čuvara**: kad odeš od računara, zmaj ga čuva, a ko ga dirne dok te nema, dobije zaključan ekran i sliku sa kamere. Kad ne radiš ništa sa karticama, ekran prikazuje vreme i pesmu koja svira na računaru. Kad pričaš sa Jarvisom (glasovnim asistentom), prikazuje šta je čuo i šta radi.
 
 ```
 RFID kartica ──13.56 MHz──▶ RC522 ──SPI──▶ Arduino Uno ──▶ LCD 1602
@@ -15,11 +15,13 @@ računar (lcd_status.py) ──USB serijski──▶ Arduino Uno
 | Situacija | Gornji red | Donji red | Koliko traje |
 |---|---|---|---|
 | Kartica prineta | vrsta zmaja (npr. `Leviatan`) | UID kartice (`72 5A E4 20`) | 3 s |
+| Zmaj čuvar uključen | `Leviatan cuva` (ili `UPAD 2x!`) | `od 23:41` (ili `zadnji 23:52`) | dok ga ne isključiš |
+| Zmaj čuvar isključen | `Niko nije dirao` / `UPAD 2x!` | `cuvao 1h 05m` / kada je bio prvi upad | 8 s |
 | Jarvis nešto uradi | šta je čuo (`open spotify`) | radnja (`POKRECEM APP: spotify`) ili njegov odgovor | 8 s |
 | Ništa se ne dešava | `21:34  > svira` / `21:34  \|\| pauza` | izvođač i naslov (klizi ako je duže od 16 znakova) | stalno |
 | Računar ne šalje ništa 5 s | `RFID Hub` | `Spreman!` | dok se ne javi |
 
-Prednost: kartica > Jarvis > vreme i pesma.
+Prednost: kartica > zmaj čuvar / Jarvis > vreme i pesma.
 
 ## Hardver
 
@@ -124,6 +126,15 @@ static const byte IZABRANE[][5] = {
 };
 ```
 
+## Zmaj čuvar
+
+1. Kad odlaziš, prinesi belu karticu. LCD prikaže `Leviatan cuva`.
+2. Imaš 15 s da se odmakneš od stola.
+3. Ako posle toga neko pomeri miš ili pritisne taster, ekran se odmah zaključa, a kamera ga uslika u `~/Pictures/Leviatan/uljez-<datum>_<vreme>.jpg`. LCD prikazuje `UPAD 1x!`. Nova slika se pravi najranije minut posle prethodne.
+4. Kad se vratiš, prvo prinesi karticu, pa tek onda diraj miš. LCD ti kaže da li je neko dirao, koliko puta i kada.
+
+Ključ su kartice iz `KLJUC_KARTICE` u [lcd_status.py](lcd_status.py). Druge kartice samo pokažu zmaja. Potrebni su GNOME (vreme bez miša/tastature i zaključavanje ekrana idu preko njegovog D-Bus-a) i GStreamer za kameru (`gst-launch-1.0`, podrazumevano na Ubuntu-u).
+
 ## Koja pesma se prikazuje
 
 1. Ako Spotify svira, prikazuje se Spotify.
@@ -144,8 +155,8 @@ Linije teksta na 9600 baud:
 |---|---|
 | `T21:34` | trenutno vreme |
 | `P1Izvođač - Pesma` | pesma; `1` svira, `0` pauza, `-` ništa |
-| `J<tekst>` | šta je Jarvis čuo |
-| `A<tekst>` | Jarvisova radnja; pali Jarvis ekran na 8 s |
+| `J<tekst>` | šta je Jarvis čuo, ili gornji red zmaja čuvara |
+| `A<tekst>` | Jarvisova radnja ili donji red zmaja čuvara; pali ovaj ekran na 8 s |
 
 Arduino → računar: `Leviatan UID:72 5A E4 20` za svaku očitanu karticu, i `RC522 izgubljen: 0x..` kad čitač izgubi vezu.
 
@@ -153,5 +164,6 @@ Arduino → računar: `Leviatan UID:72 5A E4 20` za svaku očitanu karticu, i `R
 
 - **Samo 13.56 MHz kartice.** Kartice sa odštampanim brojem su obično 125 kHz (EM4100) i RC522 ih ne vidi. Za njih treba RDM6300 čitač.
 - **Labave žice obaraju čitač.** Kad se kartica prinese, čitač se pomeri, pa se kontakt na breadboardu prekine i RC522 se resetuje. Kod svake 2 s proverava čitač i sam ga ponovo podesi, ali najbolje je zalepiti ga trakom i koristiti nove, direktne žice.
+- **Zmaj čuvar nije prava brava.** UID kartice se lako kopira, a ko zna da isključi skriptu ili izvuče Uno, isključio je i čuvara. Služi da znaš da je neko čačkao, ne da ga zaustavi; ekran je i dalje zaključan tvojom lozinkom.
 - **Spotify kao snap paket** ne da da mu se pročita pesma iz ograničenih (sandbox) procesa. Iz običnog terminala ili kao systemd servis radi normalno.
 - Uno ima 64 bajta prijemnog bafera, pa skripta šalje Jarvis linije sa malim razmakom. Duže od 48 znakova se seče.
