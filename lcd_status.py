@@ -148,7 +148,11 @@ def hm(t):
 
 
 def cuvar_kartica(c, sad):
-    """Dodir kljuca: ukljuci ili iskljuci cuvanje; vraca (gornji, donji) za LCD."""
+    """Dodir kljuca: ukljuci ili iskljuci cuvanje; vraca (gornji, donji) za LCD.
+    None za ponovljeno citanje istog dodira (RC522 ume da procita karticu 2x u sekundi)."""
+    if sad - c.get("dodir", -1e9) < 3:
+        return None
+    c["dodir"] = sad
     if not c["aktivan"]:
         c.update(aktivan=True, od=sad, upadi=[], zadnji_upad=0)
         return "Leviatan cuva", f"od {hm(sad)}"
@@ -183,9 +187,10 @@ assert cuvar_provera(_c, 0.5, 1101)                # upad
 assert not cuvar_provera(_c, 0.5, 1130)            # isti upad, bez nove slike
 assert cuvar_provera(_c, 0.5, 1161)                # novi upad posle minut
 assert cuvar_kartica(_c, 1200)[0] == "UPAD 2x!" and not _c["aktivan"]
+assert cuvar_kartica(_c, 1201) is None and not _c["aktivan"]  # dupli dodir ne ukljucuje ponovo
 assert not cuvar_provera(_c, 0.5, 1300)            # iskljucen
-cuvar_kartica(_c, 0)
-assert cuvar_kartica(_c, 3900) == ("Niko nije dirao", "cuvao 1h 05m")
+cuvar_kartica(_c, 1400)
+assert cuvar_kartica(_c, 1400 + 3900) == ("Niko nije dirao", "cuvao 1h 05m")
 
 
 def uljez():
@@ -243,9 +248,10 @@ def main():
                         print(r, flush=True)
                         if r.partition("UID:")[2].strip() in KLJUC_KARTICE:
                             poruka = cuvar_kartica(cuvar, sad)
-                            print(f"cuvar: {poruka[0]} / {poruka[1]}", flush=True)
-                            za_lcd.append((sad + 3, *poruka))  # posle 3 s zmaja na LCD-u
-                            osvezeno = sad + 3
+                            if poruka:
+                                print(f"cuvar: {poruka[0]} / {poruka[1]}", flush=True)
+                                za_lcd.append((sad + 3, *poruka))  # posle 3 s zmaja na LCD-u
+                                osvezeno = sad + 3
                     time.sleep(1)
         except serial.SerialException as e:  # Uno izvucen ili port zauzet (upload): probaj ponovo
             print(f"port: {e}", file=sys.stderr, flush=True)
