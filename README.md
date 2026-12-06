@@ -141,6 +141,15 @@ Ključ su kartice iz `KLJUC_KARTICE` u [lcd_status.py](lcd_status.py). Druge kar
 2. Ako svira bilo šta drugo (npr. video u Brave-u), prikazuje se to.
 3. Ako ništa ne svira, prikazuje se ono što je poslednje sviralo. Posle pokretanja skripte, kad to još ne zna, prikazuje Spotify.
 
+Šta piše u donjem redu:
+
+| Odakle svira | Prikaz |
+|---|---|
+| Spotify (i ostali plejeri) | `Izvođač - Pesma` |
+| Browser (Brave, Firefox...), muzika | `Izvođač - Pesma`. Muzika je kad sajt pošalje album (YouTube Music) ili kad je kanal `... - Topic` / `...VEVO`. Ako naslov već sadrži izvođača, ide samo naslov. |
+| Browser, video (gaming, obični YouTube) | samo naslov videa |
+| Browser, anime sajtovi | samo naslov, bez otpada (`Watch Fullmetal Alchemist Episode 17 in HD Online for Free - Anikoto` → `Fullmetal Alchemist Episode 17`) |
+
 LCD nema slova sa kvačicama, pa se tekst pretvara u ASCII: `Đorđe Balašević` postaje `Djordje Balasevic`.
 
 ## Jarvis

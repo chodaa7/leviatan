@@ -38,20 +38,50 @@ def izaberi(redovi, zadnji):
     return None, "-", ""
 
 
+BROWSERI = ("brave", "firefox", "chromium", "chrome", "vivaldi", "opera", "edge")
+
+
+def naziv(plejer, izvodjac, naslov, album):
+    """Sta ide na LCD. Spotify i ostali: "Izvodjac - Pesma". Browser: izvodjac samo kad je muzika
+    (YouTube Music ima album, muzicki kanali su "... - Topic" / "...VEVO"); video/anime: samo naslov."""
+    if plejer.startswith(BROWSERI):
+        muzika = album or izvodjac.endswith(" - Topic") or "VEVO" in izvodjac
+        if not muzika:
+            # shortcut: cisti samo cest otpad anime sajtova; nov sajt sa drugim otpadom -> dodaj ovde
+            naslov = re.sub(r"^Watch\s+", "", naslov, flags=re.I)
+            naslov = re.sub(r"\s+(in HD|online|for free|eng(lish)? sub(bed)?)\b.*$", "", naslov, flags=re.I)
+            return re.sub(r"\s+-\s+YouTube$", "", naslov)
+        if " - " in naslov:  # spot "Izvodjac - Pesma (Official Video)": izvodjac je vec u naslovu
+            return naslov
+        izvodjac = re.sub(r"\s+-\s+Topic$|VEVO$", "", izvodjac)
+    return f"{izvodjac} - {naslov}" if izvodjac else naslov
+
+
+assert naziv("brave.instance1", "megaplay.buzz", "Watch Fullmetal Alchemist Episode 17 in HD Online for Free - Anikoto", "") \
+    == "Fullmetal Alchemist Episode 17"
+assert naziv("firefox", "MrBeast Gaming", "I Survived 100 Days in Minecraft", "") == "I Survived 100 Days in Minecraft"
+assert naziv("brave", "Severina", "Tutorial", "Tutorial") == "Severina - Tutorial"           # YouTube Music
+assert naziv("firefox.instance_1", "Jala Brat - Topic", "Godzilla", "") == "Jala Brat - Godzilla"
+assert naziv("brave", "SeverinaVEVO", "Severina - Tutorial (Official Video)", "") \
+    == "Severina - Tutorial (Official Video)"
+assert naziv("brave", "SeverinaVEVO", "Tutorial", "") == "Severina - Tutorial"
+assert naziv("spotify", "Jala Brat", "Godzilla", "GODZILLA") == "Jala Brat - Godzilla"
+
+
 def pesma():
     global zadnji_plejer
     try:
         out = subprocess.run(
             ["playerctl", "-a", "metadata", "--format",
-             "{{playerName}}\t{{status}}\t{{artist}}\t{{title}}"],
+             "{{playerName}}\t{{status}}\t{{artist}}\t{{title}}\t{{album}}"],
             capture_output=True, text=True, timeout=3).stdout
     except (OSError, subprocess.TimeoutExpired):
         return "-", ""
     redovi = []
     for r in out.splitlines():
-        if r.count("\t") == 3:
-            plejer, status, izvodjac, naslov = r.split("\t")
-            redovi.append((plejer, status, ascii_lcd(f"{izvodjac} - {naslov}" if izvodjac else naslov)))
+        if r.count("\t") == 4:
+            plejer, status, izvodjac, naslov, album = r.split("\t")
+            redovi.append((plejer, status, ascii_lcd(naziv(plejer, izvodjac, naslov, album))))
     plejer, kod, tekst = izaberi(redovi, zadnji_plejer)
     if kod == "1":
         zadnji_plejer = plejer
