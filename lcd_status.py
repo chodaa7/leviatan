@@ -133,9 +133,19 @@ def neaktivan_s():
              "--object-path", "/org/gnome/Mutter/IdleMonitor/Core",
              "--method", "org.gnome.Mutter.IdleMonitor.GetIdletime"],
             capture_output=True, text=True, timeout=3).stdout
-        return int(re.search(r"(\d+)", out)[1]) / 1000
-    except (OSError, subprocess.TimeoutExpired, TypeError):
+        return idle_iz_gdbus(out)
+    except (OSError, subprocess.TimeoutExpired):
         return None
+
+
+def idle_iz_gdbus(out):
+    """'(uint64 29896,)' -> 29.896; pazi da ne uzme 64 iz 'uint64'."""
+    m = re.search(r"(\d+),", out)
+    return int(m[1]) / 1000 if m else None
+
+
+assert idle_iz_gdbus("(uint64 29896,)\n") == 29.896
+assert idle_iz_gdbus("") is None
 
 
 def trajanje(sek):
