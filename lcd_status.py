@@ -4,7 +4,9 @@ Linije ka Arduinu: "T21:34" i "P1Izvodjac - Pesma" (1 svira, 0 pauza, - nista).
 Sve sto Arduino posalje (npr. ocitane kartice) ispisuje se na stdout.
 Bela kartica je kljuc za zmaja cuvara: dok cuva, dodir misa/tastature zakljuca ekran i uslika kamerom."""
 import os
+import glob
 import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -68,6 +70,39 @@ assert naziv("brave", "SeverinaVEVO", "Tutorial", "") == "Severina - Tutorial"
 assert naziv("spotify", "Jala Brat", "Godzilla", "GODZILLA") == "Jala Brat - Godzilla"
 
 
+# Anime sajtovi (anikoto...) ne menjaju naslov stranice kad predjes na drugu epizodu u istom tabu,
+# pa Brave javlja staru epizodu. Tacna je u adresi (.../watch/<ime>/ep-26), a nju Brave pamti u istoriji.
+BRAVE_ISTORIJA = glob.glob(os.path.expanduser("~/.config/BraveSoftware/Brave-Browser/*/History"))
+
+
+def ispravi_epizodu(naslov, url):
+    """'Fullmetal Alchemist Episode 17' + '.../ep-26' -> 'Fullmetal Alchemist Episode 26'."""
+    m = re.search(r"/ep-(\d+)", url or "")
+    return re.sub(r"(Episode\s+)\d+", lambda x: x[1] + m[1], naslov, count=1) if m else naslov
+
+
+def poslednja_adresa(ime):
+    """Poslednja posecena Brave adresa '/watch/<ime-kao-slug>...' ili None. Samo citanje."""
+    slug = re.sub(r"[^a-z0-9]+", "-", ime.lower()).strip("-")
+    najnovija = (0, None)
+    for baza in BRAVE_ISTORIJA:
+        try:  # immutable: cita i dok Brave drzi bazu; nova adresa stize sa par sekundi zakasnjenja
+            with sqlite3.connect(f"file:{baza}?immutable=1", uri=True) as db:
+                red = db.execute("SELECT last_visit_time, url FROM urls WHERE url LIKE ? "
+                                 "ORDER BY last_visit_time DESC LIMIT 1", (f"%/watch/{slug}%",)).fetchone()
+        except sqlite3.Error:
+            continue
+        if red and red[0] > najnovija[0]:
+            najnovija = red
+    return najnovija[1]
+
+
+assert ispravi_epizodu("Fullmetal Alchemist Episode 17", "https://anikoto.cz/watch/fullmetal-alchemist-gtcli/ep-26") \
+    == "Fullmetal Alchemist Episode 26"
+assert ispravi_epizodu("Fullmetal Alchemist Episode 17", None) == "Fullmetal Alchemist Episode 17"
+assert ispravi_epizodu("Neki video", "https://x/ep-3") == "Neki video"
+
+
 def pesma():
     global zadnji_plejer
     try:
@@ -81,7 +116,11 @@ def pesma():
     for r in out.splitlines():
         if r.count("\t") == 4:
             plejer, status, izvodjac, naslov, album = r.split("\t")
-            redovi.append((plejer, status, ascii_lcd(naziv(plejer, izvodjac, naslov, album))))
+            tekst = naziv(plejer, izvodjac, naslov, album)
+            m = re.match(r"(.+?)\s+Episode\s+\d+", tekst) if plejer.startswith("brave") else None
+            if m:
+                tekst = ispravi_epizodu(tekst, poslednja_adresa(m[1]))
+            redovi.append((plejer, status, ascii_lcd(tekst)))
     plejer, kod, tekst = izaberi(redovi, zadnji_plejer)
     if kod == "1":
         zadnji_plejer = plejer

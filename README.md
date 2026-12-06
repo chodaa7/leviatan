@@ -150,6 +150,8 @@ Ključ su kartice iz `KLJUC_KARTICE` u [lcd_status.py](lcd_status.py). Druge kar
 | Browser, video (gaming, obični YouTube) | samo naslov videa |
 | Browser, anime sajtovi | samo naslov, bez otpada (`Watch Fullmetal Alchemist Episode 17 in HD Online for Free - Anikoto` → `Fullmetal Alchemist Episode 17`) |
 
+Anime sajtovi (npr. anikoto) ne menjaju naslov stranice kad pređeš na drugu epizodu u istom tabu, pa Brave i dalje javlja staru epizodu. Zato skripta za Brave i naslove sa `Episode N` čita poslednju posećenu adresu tog anime-a iz Brave istorije (`~/.config/BraveSoftware/Brave-Browser/*/History`, samo čitanje) i uzima broj iz `.../ep-26`. Brave novu adresu upiše sa par sekundi zakašnjenja.
+
 LCD nema slova sa kvačicama, pa se tekst pretvara u ASCII: `Đorđe Balašević` postaje `Djordje Balasevic`.
 
 ## Jarvis
