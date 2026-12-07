@@ -8,9 +8,9 @@ LiquidCrystal lcd(7, 6, 5, 4, 3, 2);    // RS, E, D4, D5, D6, D7
 
 void spreman() {
   lcd.clear();
-  lcd.print("RFID Hub");
+  lcd.print("     choda");
   lcd.setCursor(0, 1);
-  lcd.print("Spreman!");
+  lcd.print("  ceka racunar");
 }
 
 void setup() {
@@ -98,7 +98,7 @@ void crtajStatus() {
     return;
   }
   jarvisDo = 0;
-  if (millis() - zadnjiStatus > 5000) { pisiRed(0, "RFID Hub", 0); pisiRed(1, "Spreman!", 0); return; }
+  if (millis() - zadnjiStatus > 5000) { pisiRed(0, "     choda", 0); pisiRed(1, "  ceka racunar", 0); return; }
   char gore[17];
   const char* s = stanje == '1' ? "  > svira" : stanje == '0' ? "  || pauza" : "";
   snprintf(gore, sizeof(gore), "%s%s", vreme, s);
