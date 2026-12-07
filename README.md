@@ -1,6 +1,6 @@
 # Leviatan
 
-Mali stoni ekran na Arduino Uno-u. Prinesi RFID karticu i ekran ti kaže koja je vrsta zmaja: svaka kartica uvek dobija istog zmaja. Bela kartica je i ključ za **zmaja čuvara**: kad odeš od računara, zmaj ga čuva, a ko ga dirne dok te nema, dobije zaključan ekran i sliku sa kamere. Kad ne radiš ništa sa karticama, ekran prikazuje vreme i pesmu koja svira na računaru. Kad pričaš sa Jarvisom (glasovnim asistentom), prikazuje šta je čuo i šta radi.
+Mali stoni ekran na Arduino Uno-u. Prinesi RFID karticu i ekran ti kaže koja je vrsta zmaja: svaka kartica uvek dobija istog zmaja. Bela kartica je i ključ za **gost režim**: čist Ubuntu u virtuelnoj mašini preko oba monitora, svaki put nov, iz kog se izlazi samo karticom. Kad ne radiš ništa sa karticama, ekran prikazuje vreme i pesmu koja svira na računaru. Kad pričaš sa Jarvisom (glasovnim asistentom), prikazuje šta je čuo i šta radi.
 
 ```
 RFID kartica ──13.56 MHz──▶ RC522 ──SPI──▶ Arduino Uno ──▶ LCD 1602
@@ -15,13 +15,13 @@ računar (lcd_status.py) ──USB serijski──▶ Arduino Uno
 | Situacija | Gornji red | Donji red | Koliko traje |
 |---|---|---|---|
 | Kartica prineta | vrsta zmaja (npr. `Leviatan`) | UID kartice (`72 5A E4 20`) | 3 s |
-| Zmaj čuvar uključen | `Leviatan cuva` (ili `UPAD 2x!`) | `od 23:41` (ili `zadnji 23:52`) | dok ga ne isključiš |
-| Zmaj čuvar isključen | `Niko nije dirao` / `UPAD 2x!` | `cuvao 1h 05m` / kada je bio prvi upad | 8 s |
+| Ulaz u gost režim | `Gost rezim` | `pravim nov...` | 8 s |
+| Izlaz iz gost režima | `Tvoj desktop` | `gost obrisan` | 8 s |
 | Jarvis nešto uradi | šta je čuo (`open spotify`) | radnja (`POKRECEM APP: spotify`) ili njegov odgovor | 8 s |
 | Ništa se ne dešava | `21:34  > svira` / `21:34  \|\| pauza` | izvođač i naslov (klizi ako je duže od 16 znakova) | stalno |
 | Računar ne šalje ništa 5 s | `RFID Hub` | `Spreman!` | dok se ne javi |
 
-Prednost: kartica > zmaj čuvar / Jarvis > vreme i pesma.
+Prednost: kartica > gost režim / Jarvis > vreme i pesma.
 
 ## Hardver
 
@@ -126,14 +126,47 @@ static const byte IZABRANE[][5] = {
 };
 ```
 
-## Zmaj čuvar
+## Gost režim
 
-1. Kad odlaziš, prinesi belu karticu. LCD prikaže `Leviatan cuva`.
-2. Imaš 15 s da se odmakneš od stola.
-3. Ako posle toga neko pomeri miš ili pritisne taster, ekran se odmah zaključa, a kamera ga uslika u `~/Pictures/Leviatan/uljez-<datum>_<vreme>.jpg`. LCD prikazuje `UPAD 1x!`. Nova slika se pravi najranije minut posle prethodne.
-4. Kad se vratiš, prvo prinesi karticu, pa tek onda diraj miš. LCD ti kaže da li je neko dirao, koliko puta i kada.
+Bela kartica prebacuje računar između **tebe** i **gosta**. Gost je čist Ubuntu u virtuelnoj mašini (QEMU/KVM), preko oba monitora, bez ijednog tvog fajla. Svaki ulazak je **nov desktop**: mašina radi u `-snapshot` režimu, pa se sve što gost uradi briše kad izađe.
 
-Ključ su kartice iz `KLJUC_KARTICE` u [lcd_status.py](lcd_status.py). Druge kartice samo pokažu zmaja. Potrebni su GNOME (vreme bez miša/tastature i zaključavanje ekrana idu preko njegovog D-Bus-a) i GStreamer za kameru (`gst-launch-1.0`, podrazumevano na Ubuntu-u).
+- **Ulaz:** prinesi karticu. Oba monitora postanu crna, a za ~5–7 s pojavi se gost. Crno čeka da gost uključi oba ekrana, da se ne vidi QEMU-ov natpis „Display output is not active.“
+- **Izlaz:** prinesi karticu ponovo i odmah si na svom desktopu.
+- **Hitni izlaz:** **Ctrl+Shift+Delete** na bilo kojoj tastaturi ([hitni_izlaz.py](hitni_izlaz.py) čita tastature direktno iz `/dev/input`, pa radi i dok gost drži tastaturu; Jarvisova virtuelna ydotool tastatura se preskače).
+- **Ne može da izađe sam:** prozor je `remote-viewer` u kiosk režimu, tvoj Super taster je isključen dok gost radi, a ako neko ubije prozor, vraća se. U gostu nema Power Off / Restart / Log Out, a i da se ugasi, odmah se podiže nov gost.
+- **Pri prijavi:** gost se pali sam (`~/.config/autostart/leviatan-gost.desktop`), ali **samo ako je Uno priključen**. Bez čitača nemaš ključ, pa te ne zaključava.
+
+### Fajlovi
+
+| Fajl | Šta radi |
+|---|---|
+| [gost](gost) | `gost instaliraj` / `uredi` / `start [--ako-je-uno]` / `stop` / `status` |
+| [zavesa.py](zavesa.py) | crni prozori na oba monitora dok se gost ne podigne; `--cekaj` preko QMP-a čeka da gost uključi oba ekrana |
+| [hitni_izlaz.py](hitni_izlaz.py) | Ctrl+Shift+Delete → `gost stop` |
+| [podesi_gosta.sh](podesi_gosta.sh) | jednom u gostu: drugi ekran od početka pokretanja, bez Power Off/Log Out, bez zaključavanja ekrana |
+
+Sve mašine i podešavanja prikaza su u `~/leviatan-vm/` (osnovna slika `baza.qcow2` ~10 GB, ISO 6 GB). `remote-viewer` dobija svoj config folder `~/leviatan-vm/viewer` (raspored monitora i crna pozadina), pa ne dira tvoje ostale aplikacije.
+
+### Postavljanje od nule
+
+```bash
+sudo apt install virt-viewer          # remote-viewer (QEMU i GStreamer su vec na Ubuntu-u)
+wget -P ~/leviatan-vm https://releases.ubuntu.com/26.04.1/ubuntu-26.04.1-desktop-amd64.iso
+./gost instaliraj                     # iz foldera repoa; kroz instaler: korisnik "gost", bez lozinke pri prijavi
+```
+
+Posle instalacije, ugasi gosta pa ga podesi: `./gost uredi`, a u **gostovom** terminalu (proveri da piše `gost@...`):
+
+```bash
+wget -qO- 10.0.2.2:8808/p | sudo bash   # sa tvog racunara: python3 -m http.server 8808 --bind 127.0.0.1 u folderu gde je podesi_gosta.sh kao "p"
+```
+
+Skripta odbija da radi van virtuelne mašine. Raspored monitora (`monitor-mapping` u `gost`) je podešen za ZOWIE kao monitor 1 (glavni, desno) i DELL kao monitor 2.
+
+### Ako se zaglavi
+
+- Ctrl+Shift+Delete, ili
+- Ctrl+Alt+F3, prijavi se svojim nalogom i pokreni `./gost stop` iz foldera repoa, pa Ctrl+Alt+F2 nazad.
 
 ## Koja pesma se prikazuje
 
@@ -166,8 +199,8 @@ Linije teksta na 9600 baud:
 |---|---|
 | `T21:34` | trenutno vreme |
 | `P1Izvođač - Pesma` | pesma; `1` svira, `0` pauza, `-` ništa |
-| `J<tekst>` | šta je Jarvis čuo, ili gornji red zmaja čuvara |
-| `A<tekst>` | Jarvisova radnja ili donji red zmaja čuvara; pali ovaj ekran na 8 s |
+| `J<tekst>` | šta je Jarvis čuo, ili gornji red poruke gost režima |
+| `A<tekst>` | Jarvisova radnja ili donji red poruke gost režima; pali ovaj ekran na 8 s |
 
 Arduino → računar: `Leviatan UID:72 5A E4 20` za svaku očitanu karticu, i `RC522 izgubljen: 0x..` kad čitač izgubi vezu.
 
@@ -175,6 +208,8 @@ Arduino → računar: `Leviatan UID:72 5A E4 20` za svaku očitanu karticu, i `R
 
 - **Samo 13.56 MHz kartice.** Kartice sa odštampanim brojem su obično 125 kHz (EM4100) i RC522 ih ne vidi. Za njih treba RDM6300 čitač.
 - **Labave žice obaraju čitač.** Kad se kartica prinese, čitač se pomeri, pa se kontakt na breadboardu prekine i RC522 se resetuje. Kod svake 2 s proverava čitač i sam ga ponovo podesi, ali najbolje je zalepiti ga trakom i koristiti nove, direktne žice.
-- **Zmaj čuvar nije prava brava.** UID kartice se lako kopira, a ko zna da isključi skriptu ili izvuče Uno, isključio je i čuvara. Služi da znaš da je neko čačkao, ne da ga zaustavi; ekran je i dalje zaključan tvojom lozinkom.
+- **Gost režim nije prava brava.** UID kartice se lako kopira, Ctrl+Shift+Delete zna svako ko ga zna, a Ctrl+Alt+F3 vodi na prijavu (tvoja lozinka i dalje štiti). Izlaz karticom ili prečicom daje tvoj desktop otključan.
+- **Prevlačenje prozora između monitora u gostu ne radi** (svaki gostov ekran je poseban prozor). Prozor se prebacuje sa Super+Shift+←/→.
+- Gost ima 4 jezgra i 4 GB RAM-a i nema grafičku akceleraciju: za web i video je dovoljno, za igre nije.
 - **Spotify kao snap paket** ne da da mu se pročita pesma iz ograničenih (sandbox) procesa. Iz običnog terminala ili kao systemd servis radi normalno.
 - Uno ima 64 bajta prijemnog bafera, pa skripta šalje Jarvis linije sa malim razmakom. Duže od 48 znakova se seče.

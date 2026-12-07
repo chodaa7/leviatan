@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Gost PC: cist Ubuntu u virtuelnoj masini, preko celog ekrana, bez izlaza (izlaz je kartica).
+# Svaki "start" je nov desktop: masina radi u -snapshot rezimu, pa se sve promene brisu pri gasenju.
+#   gost instaliraj        jednom: instalacija Ubuntu-a u osnovnu sliku (u obicnom prozoru)
+#   gost uredi             osnovna slika preko oba monitora, promene OSTAJU (npr. glavni ekran)
+#   gost start [--ako-je-uno]   udji u gost rezim (sa --ako-je-uno samo ako je citac prikljucen)
+#   gost stop              izadji, vrati tvoj desktop (i Ctrl+Shift+Delete radi isto)
+#   gost status            ispise "radi" ili "ugasen"
+set -euo pipefail
+
+DIR="${LEVIATAN_VM:-$HOME/leviatan-vm}"
+BAZA="$DIR/baza.qcow2"
+ISO="$DIR/ubuntu-26.04.1-desktop-amd64.iso"
+SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/leviatan-vm.sock"
+SUPER_FAJL="$DIR/overlay-key"   # host Super taster pre ulaska, da se posle vrati isti
+UNO=/dev/ttyUSB0
+OVDE="$(dirname "$(readlink -f "$0")")"
+
+QEMU=(qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -smp 4 -m 4096
+  -drive "file=$BAZA,if=virtio"
+  -device virtio-vga,id=ekran,max_outputs=2   # dva izlaza: gost pokriva oba tvoja monitora
+  -device qemu-xhci -device usb-tablet
+  -nic user,model=virtio-net-pci
+  -audiodev spice,id=zvuk -device intel-hda -device hda-duplex,audiodev=zvuk
+  # spice-vdagent u gostu: rezolucija prati ekran, clipboard
+  -device virtio-serial-pci -chardev spicevmc,id=vdagent,name=vdagent
+  -device virtserialport,chardev=vdagent,name=com.redhat.spice.0
+  -spice "unix=on,addr=$SOCK,disable-ticketing=on"
+  # kontrolni kanal: tasteri i slika ekrana gosta (npr. za podesi_gosta.sh)
+  -qmp "unix:${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/leviatan-qmp.sock,server=on,wait=off"
+  -display none)
+
+radi() { systemctl --user is-active --quiet leviatan-vm; }
+
+# remote-viewer dobija svoj config folder (XDG_CONFIG_HOME), da ne dira tvoje ostale aplikacije:
+#  - monitor-mapping: gost ekran 1 (njegov glavni) -> ZOWIE (monitor 1), ekran 2 -> DELL (monitor 2)
+#  - gtk.css: crno umesto natpisa "Waiting for display 2..." dok se gost podize
+VIEWER_CFG="$DIR/viewer"
+pripremi_viewer() {
+  mkdir -p "$VIEWER_CFG/virt-viewer" "$VIEWER_CFG/gtk-3.0"
+  printf '[fallback]\nmonitor-mapping=1:1;2:2\n' > "$VIEWER_CFG/virt-viewer/settings"
+  printf '* { background-color: #000; color: #000; }\n' > "$VIEWER_CFG/gtk-3.0/gtk.css"
+}
+
+cekaj_socket() {
+  for _ in $(seq 50); do [ -S "$SOCK" ] && return 0; sleep 0.2; done
+  echo "virtuelna masina se nije podigla (nema $SOCK)" >&2; return 1
+}
+
+case "${1:-}" in
+  instaliraj)
+    [ -f "$ISO" ] || { echo "nema $ISO" >&2; exit 1; }
+    [ -f "$BAZA" ] || qemu-img create -f qcow2 "$BAZA" 25G
+    rm -f "$SOCK"
+    systemd-run --user --unit=leviatan-vm-instalacija --collect "${QEMU[@]}" -cdrom "$ISO" -boot once=d
+    cekaj_socket
+    pripremi_viewer
+    XDG_CONFIG_HOME="$VIEWER_CFG" remote-viewer --title "Leviatan: instalacija gosta" "spice+unix://$SOCK"
+    ;;
+  uredi)
+    [ -f "$BAZA" ] || { echo "nema $BAZA, prvo: gost instaliraj" >&2; exit 1; }
+    radi && { echo "gost radi, prvo: gost stop" >&2; exit 1; }
+    rm -f "$SOCK"
+    systemd-run --user --unit=leviatan-vm-uredi --collect "${QEMU[@]}"   # bez -snapshot: pise u bazu
+    cekaj_socket
+    pripremi_viewer
+    XDG_CONFIG_HOME="$VIEWER_CFG" remote-viewer -f "spice+unix://$SOCK"   # izlaz: ugasi Ubuntu iznutra (Power Off)
+    ;;
+  start)
+    if [ "${2:-}" = --ako-je-uno ] && [ ! -e "$UNO" ]; then
+      echo "Uno nije prikljucen: bez kljuca ne ulazim u gost rezim"; exit 0
+    fi
+    [ -f "$BAZA" ] || { echo "nema $BAZA, prvo: gost instaliraj" >&2; exit 1; }
+    radi && exit 0
+    # isti disk ne sme dva puta (QEMU: "Failed to get shared write lock")
+    if systemctl --user is-active --quiet leviatan-vm-uredi leviatan-vm-instalacija; then
+      echo "u toku je uredjivanje/instalacija gosta, prvo ugasi nju" >&2; exit 1
+    fi
+    gsettings get org.gnome.mutter overlay-key > "$SUPER_FAJL"
+    gsettings set org.gnome.mutter overlay-key ''   # Super ne otvara tvoj Activities
+    rm -f "$SOCK"
+    # Restart=always: Power Off u gostu ugasi QEMU, a systemd odmah podigne nov, cist gost
+    systemd-run --user --unit=leviatan-vm --collect -p Restart=always -p RestartSec=1 \
+      -p ExecStartPre="/bin/rm -f $SOCK" "${QEMU[@]}" -snapshot
+    cekaj_socket
+    pripremi_viewer
+    # Petlja: crna zavesa na oba monitora dok gost ne ukljuci oba ekrana (inace QEMU pise
+    # "Display output is not active."), pa prozor gosta, pa zavesa dole. Prozor izlazi kad se gost
+    # ugasi (on-disconnect), a petlja ga vraca za nov gost. Restart=always: ako neko ubije prozor.
+    # -f: vazi monitor-mapping
+    systemd-run --user --unit=leviatan-viewer --collect -p Restart=always -p RestartSec=1 \
+      -E XDG_CONFIG_HOME="$VIEWER_CFG" bash -c '
+        while :; do
+          python3 "$2/zavesa.py" & Z=$!
+          until [ -S "$1" ]; do sleep 0.5; done
+          python3 "$2/zavesa.py" --cekaj
+          remote-viewer --kiosk --kiosk-quit=on-disconnect -f "spice+unix://$1" & V=$!
+          sleep 2; kill $Z
+          wait $V
+        done' _ "$SOCK" "$OVDE"
+    systemd-run --user --unit=leviatan-hitno --collect python3 "$OVDE/hitni_izlaz.py"   # Ctrl+Shift+Del
+    ;;
+  stop)
+    systemctl --user stop leviatan-viewer leviatan-vm leviatan-hitno 2>/dev/null || true
+    if [ -f "$SUPER_FAJL" ]; then
+      gsettings set org.gnome.mutter overlay-key "$(tr -d "'" < "$SUPER_FAJL")"
+      rm -f "$SUPER_FAJL"
+    fi
+    ;;
+  status)
+    radi && echo radi || echo ugasen
+    ;;
+  *)
+    sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2
+    ;;
+esac

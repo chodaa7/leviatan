@@ -2,7 +2,7 @@
 """Salje vreme i trenutnu pesmu (playerctl) na RFID Hub LCD preko USB serijskog porta.
 Linije ka Arduinu: "T21:34" i "P1Izvodjac - Pesma" (1 svira, 0 pauza, - nista).
 Sve sto Arduino posalje (npr. ocitane kartice) ispisuje se na stdout.
-Bela kartica je kljuc za zmaja cuvara: dok cuva, dodir misa/tastature zakljuca ekran i uslika kamerom."""
+Bela kartica je kljuc za gost rezim (./gost): cist Ubuntu u virtuelnoj masini, ulaz i izlaz karticom."""
 import os
 import contextlib
 import glob
@@ -10,6 +10,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import unicodedata
 
@@ -186,114 +187,35 @@ def jarvis_novo(f, st):
     return zadnje
 
 
-# Zmaj cuvar: kartica-kljuc ukljucuje/iskljucuje cuvanje. Dok cuva, svaki dodir misa/tastature
-# zakljuca ekran i uslika kamerom.
+# Gost rezim: kartica-kljuc ulazi u cist Ubuntu u virtuelnoj masini (skripta ./gost) i izlazi iz njega.
 KLJUC_KARTICE = {"72 5A E4 20"}  # bela (Leviatan); druge kartice samo pokazu zmaja
-SLIKE = os.path.join(subprocess.run(["xdg-user-dir", "PICTURES"], capture_output=True, text=True)
-                     .stdout.strip() or os.path.expanduser("~/Pictures"), "Leviatan")
-KAMERA = "/dev/video0"
-ODLAZAK_S = 15   # posle ukljucivanja: vreme da se odmaknes od stola
-PAUZA_UPADA = 60  # novi upad (i nova slika) najranije minut posle proslog
+GOST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gost")
+gost = {"dodir": -1e9, "radi": False}  # radi: start/stop je u toku
 
 
-def neaktivan_s():
-    """Sekunde bez misa/tastature (GNOME IdleMonitor); None ako se ne moze saznati."""
-    try:
-        out = subprocess.run(
-            ["gdbus", "call", "--session", "--dest", "org.gnome.Mutter.IdleMonitor",
-             "--object-path", "/org/gnome/Mutter/IdleMonitor/Core",
-             "--method", "org.gnome.Mutter.IdleMonitor.GetIdletime"],
-            capture_output=True, text=True, timeout=3).stdout
-        return idle_iz_gdbus(out)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
+def gost_kartica(sad, za_lcd):
+    """Dodir kljuca: ako gost radi -> izlaz na tvoj desktop, inace nov gost. U pozadini (start traje)."""
+    if sad - gost["dodir"] < 3 or gost["radi"]:  # RC522 ume da procita isti dodir 2x
+        return
+    gost["dodir"], gost["radi"] = sad, True
 
-
-def idle_iz_gdbus(out):
-    """'(uint64 29896,)' -> 29.896; pazi da ne uzme 64 iz 'uint64'."""
-    m = re.search(r"(\d+),", out)
-    return int(m[1]) / 1000 if m else None
-
-
-assert idle_iz_gdbus("(uint64 29896,)\n") == 29.896
-assert idle_iz_gdbus("") is None
-
-
-def trajanje(sek):
-    sek = int(sek)
-    return f"{sek // 3600}h {sek // 60 % 60:02d}m" if sek >= 3600 else f"{sek // 60}m"
-
-
-def hm(t):
-    return time.strftime("%H:%M", time.localtime(t))
-
-
-def cuvar_kartica(c, sad):
-    """Dodir kljuca: ukljuci ili iskljuci cuvanje; vraca (gornji, donji) za LCD.
-    None za ponovljeno citanje istog dodira (RC522 ume da procita karticu 2x u sekundi)."""
-    if sad - c.get("dodir", -1e9) < 3:
-        return None
-    c["dodir"] = sad
-    if not c["aktivan"]:
-        c.update(aktivan=True, od=sad, upadi=[], zadnji_upad=0)
-        return "Leviatan cuva", f"od {hm(sad)}"
-    c["aktivan"] = False
-    if c["upadi"]:
-        return f"UPAD {len(c['upadi'])}x!", f"prvi u {hm(c['upadi'][0])}, slike u Pictures/Leviatan"
-    return "Niko nije dirao", f"cuvao {trajanje(sad - c['od'])}"
-
-
-def cuvar_provera(c, nea, sad):
-    """True kad je ovo nov upad (neko dirao racunar dok zmaj cuva)."""
-    if not c["aktivan"] or nea is None or sad - c["od"] < ODLAZAK_S:
-        return False
-    if nea < 2 and sad - c["zadnji_upad"] >= PAUZA_UPADA:
-        c["zadnji_upad"] = sad
-        c["upadi"].append(sad)
-        return True
-    return False
-
-
-def cuvar_ekran(c):
-    if c["upadi"]:
-        return f"UPAD {len(c['upadi'])}x!", f"zadnji {hm(c['upadi'][-1])}"
-    return "Leviatan cuva", f"od {hm(c['od'])}"
-
-
-_c = {"aktivan": False}
-assert cuvar_kartica(_c, 1000)[0] == "Leviatan cuva"
-assert not cuvar_provera(_c, 0.5, 1010)            # jos se odmice od stola
-assert not cuvar_provera(_c, 30, 1100)             # niko ne dira
-assert cuvar_provera(_c, 0.5, 1101)                # upad
-assert not cuvar_provera(_c, 0.5, 1130)            # isti upad, bez nove slike
-assert cuvar_provera(_c, 0.5, 1161)                # novi upad posle minut
-assert cuvar_kartica(_c, 1200)[0] == "UPAD 2x!" and not _c["aktivan"]
-assert cuvar_kartica(_c, 1201) is None and not _c["aktivan"]  # dupli dodir ne ukljucuje ponovo
-assert not cuvar_provera(_c, 0.5, 1300)            # iskljucen
-cuvar_kartica(_c, 1400)
-assert cuvar_kartica(_c, 1400 + 3900) == ("Niko nije dirao", "cuvao 1h 05m")
-
-
-def uljez():
-    """Zakljucaj ekran i uslikaj kamerom (u pozadini, da LCD petlja ne stane)."""
-    try:  # GNOME ume da ne odgovori (npr. ekran vec zakljucan/ugasen); slika ide svejedno
-        subprocess.run(["gdbus", "call", "--session", "--dest", "org.gnome.ScreenSaver",
-                        "--object-path", "/org/gnome/ScreenSaver", "--method", "org.gnome.ScreenSaver.Lock"],
-                       capture_output=True, timeout=5)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        print(f"zakljucavanje nije uspelo: {e}", flush=True)
-    os.makedirs(SLIKE, exist_ok=True)
-    slika = os.path.join(SLIKE, time.strftime("uljez-%Y-%m-%d_%H-%M-%S.jpg"))
-    # 20 kadrova da kamera stigne da podesi svetlo; ostaje poslednji
-    subprocess.Popen(["gst-launch-1.0", "-q", "v4l2src", f"device={KAMERA}", "num-buffers=20", "!",
-                      "videoconvert", "!", "jpegenc", "!", "multifilesink", f"location={slika}"],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return slika
-
+    def posao():
+        try:
+            ulazi = subprocess.run([GOST, "status"], capture_output=True, text=True).stdout.strip() != "radi"
+            za_lcd.append((sad + 3, "Gost rezim" if ulazi else "Tvoj desktop", "pravim nov..." if ulazi else "gost obrisan"))
+            r = subprocess.run([GOST, "start" if ulazi else "stop"], capture_output=True, text=True, timeout=60)
+            if r.returncode:
+                za_lcd.append((time.time(), "Gost greska", (r.stderr or r.stdout).strip()))
+            print(f"gost: {'start' if ulazi else 'stop'} -> {r.returncode} {r.stderr.strip()}", flush=True)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            za_lcd.append((time.time(), "Gost greska", str(e)))
+        finally:
+            gost["radi"] = False
+    threading.Thread(target=posao, daemon=True).start()
 
 def main():
     jlog, jst = None, {}
-    cuvar, za_lcd, osvezeno = {"aktivan": False}, [], 0  # za_lcd: [(kada, gornji, donji)]
+    za_lcd = []  # [(kada, gornji, donji)] za drugi ekran (Jarvis, gost)
     while True:
         try:
             with serial.Serial(PORT, 9600, timeout=0) as s:
@@ -311,13 +233,6 @@ def main():
                         za_lcd.append((sad, *j))
                         print(f"jarvis: {j[0]} -> {j[1]}", flush=True)
 
-                    if cuvar_provera(cuvar, neaktivan_s(), sad):
-                        print(f"UPAD: ekran zakljucan, slika {uljez()}", flush=True)
-                        osvezeno = 0
-                    if cuvar["aktivan"] and sad - osvezeno > 5:  # LCD drzi ekran 8 s; osvezi pre isteka
-                        za_lcd.append((sad, *cuvar_ekran(cuvar)))
-                        osvezeno = sad
-
                     for p in [p for p in za_lcd if p[0] <= sad]:
                         za_lcd.remove(p)
                         time.sleep(0.1)  # Uno ima 64 B prijemnog bafera; ne salji sve odjednom
@@ -325,18 +240,16 @@ def main():
                         time.sleep(0.1)
                         s.write(f"A{ascii_lcd(p[2])}\n".encode())
 
-                    buf += s.read(256)
-                    *redovi, buf = buf.split(b"\n")
-                    for r in redovi:
-                        r = r.decode(errors="replace").strip()
-                        print(r, flush=True)
-                        if r.partition("UID:")[2].strip() in KLJUC_KARTICE:
-                            poruka = cuvar_kartica(cuvar, sad)
-                            if poruka:
-                                print(f"cuvar: {poruka[0]} / {poruka[1]}", flush=True)
-                                za_lcd.append((sad + 3, *poruka))  # posle 3 s zmaja na LCD-u
-                                osvezeno = sad + 3
-                    time.sleep(1)
+                    kraj = time.time() + 1  # vreme/pesma jednom u sekundi, a kartica odmah (50 ms)
+                    while time.time() < kraj:
+                        buf += s.read(256)
+                        *redovi, buf = buf.split(b"\n")
+                        for r in redovi:
+                            r = r.decode(errors="replace").strip()
+                            print(r, flush=True)
+                            if r.partition("UID:")[2].strip() in KLJUC_KARTICE:
+                                gost_kartica(time.time(), za_lcd)
+                        time.sleep(0.05)
         except serial.SerialException as e:  # Uno izvucen ili port zauzet (upload): probaj ponovo
             print(f"port: {e}", file=sys.stderr, flush=True)
             time.sleep(5)
