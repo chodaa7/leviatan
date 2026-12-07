@@ -76,15 +76,10 @@ case "${1:-}" in
     if systemctl --user is-active --quiet leviatan-vm-uredi leviatan-vm-instalacija; then
       echo "u toku je uredjivanje/instalacija gosta, prvo ugasi nju" >&2; exit 1
     fi
-    gsettings get org.gnome.mutter overlay-key > "$SUPER_FAJL"
-    gsettings set org.gnome.mutter overlay-key ''   # Super ne otvara tvoj Activities
     rm -f "$SOCK"
-    # Restart=always: Power Off u gostu ugasi QEMU, a systemd odmah podigne nov, cist gost
-    systemd-run --user --unit=leviatan-vm --collect -p Restart=always -p RestartSec=1 \
-      -p ExecStartPre="/bin/rm -f $SOCK" "${QEMU[@]}" -snapshot
-    cekaj_socket
     pripremi_viewer
-    # Petlja: crna zavesa na oba monitora dok gost ne ukljuci oba ekrana (inace QEMU pise
+    # Prvo prozor (crna zavesa odmah po dodiru kartice), pa sve ostalo iza nje.
+    # Petlja: zavesa na oba monitora dok gost ne ukljuci oba ekrana (inace QEMU pise
     # "Display output is not active."), pa prozor gosta, pa zavesa dole. Prozor izlazi kad se gost
     # ugasi (on-disconnect), a petlja ga vraca za nov gost. Restart=always: ako neko ubije prozor.
     # -f: vazi monitor-mapping
@@ -92,12 +87,17 @@ case "${1:-}" in
       -E XDG_CONFIG_HOME="$VIEWER_CFG" bash -c '
         while :; do
           python3 "$2/zavesa.py" & Z=$!
-          until [ -S "$1" ]; do sleep 0.5; done
+          until [ -S "$1" ]; do sleep 0.2; done
           python3 "$2/zavesa.py" --cekaj
           remote-viewer --kiosk --kiosk-quit=on-disconnect -f "spice+unix://$1" & V=$!
           sleep 2; kill $Z
           wait $V
         done' _ "$SOCK" "$OVDE"
+    gsettings get org.gnome.mutter overlay-key > "$SUPER_FAJL"
+    gsettings set org.gnome.mutter overlay-key ''   # Super ne otvara tvoj Activities
+    # Restart=always: Power Off u gostu ugasi QEMU, a systemd odmah podigne nov, cist gost
+    systemd-run --user --unit=leviatan-vm --collect -p Restart=always -p RestartSec=1 \
+      -p ExecStartPre="/bin/rm -f $SOCK" "${QEMU[@]}" -snapshot
     systemd-run --user --unit=leviatan-hitno --collect python3 "$OVDE/hitni_izlaz.py"   # Ctrl+Shift+Del
     ;;
   stop)
