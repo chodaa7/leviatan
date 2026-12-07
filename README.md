@@ -15,7 +15,7 @@ računar (lcd_status.py) ──USB serijski──▶ Arduino Uno
 | Situacija | Gornji red | Donji red | Koliko traje |
 |---|---|---|---|
 | Kartica prineta | vrsta zmaja (npr. `Leviatan`) | UID kartice (`72 5A E4 20`) | 3 s |
-| Ulaz u gost režim | `Gost rezim` | `pravim nov...` | 8 s |
+| Gost režim uključen | samo vreme (`21:34`) | prazno, bez tvoje pesme i Jarvisa | dok traje gost režim |
 | Izlaz iz gost režima | `Tvoj desktop` | `gost obrisan` | 8 s |
 | Jarvis nešto uradi | šta je čuo (`open spotify`) | radnja (`POKRECEM APP: spotify`) ili njegov odgovor | 8 s |
 | Ništa se ne dešava | `21:34  > svira` / `21:34  \|\| pauza` | izvođač i naslov (klizi ako je duže od 16 znakova) | stalno |
