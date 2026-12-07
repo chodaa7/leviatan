@@ -202,7 +202,8 @@ def gost_kartica(sad, za_lcd):
     def posao():
         try:
             ulazi = subprocess.run([GOST, "status"], capture_output=True, text=True).stdout.strip() != "radi"
-            za_lcd.append((sad + 3, "Gost rezim" if ulazi else "Tvoj desktop", "pravim nov..." if ulazi else "gost obrisan"))
+            if not ulazi:  # u gost rezimu LCD prikazuje samo vreme, pa poruka samo za izlaz
+                za_lcd.append((sad + 3, "Tvoj desktop", "gost obrisan"))
             r = subprocess.run([GOST, "start" if ulazi else "stop"], capture_output=True, text=True, timeout=60)
             if r.returncode:
                 za_lcd.append((time.time(), "Gost greska", (r.stderr or r.stdout).strip()))
@@ -222,7 +223,9 @@ def main():
                 time.sleep(2)  # otvaranje porta resetuje Uno; sacekaj da se podigne
                 buf = b""
                 while True:
-                    kod, tekst = pesma()
+                    # u gost rezimu samo vreme: bez tvoje pesme i Jarvisa (to nije gostovo)
+                    u_gostu = subprocess.run([GOST, "status"], capture_output=True, text=True).stdout.strip() == "radi"
+                    kod, tekst = ("-", "") if u_gostu else pesma()
                     s.write(f"T{time.strftime('%H:%M')}\nP{kod}{tekst}\n".encode())
                     if jlog is None and os.path.exists(JARVIS_LOG):
                         jlog = open(JARVIS_LOG, encoding="utf-8", errors="replace")
@@ -230,7 +233,8 @@ def main():
                     sad = time.time()
                     j = jarvis_novo(jlog, jst) if jlog else None
                     if j:
-                        za_lcd.append((sad, *j))
+                        if not u_gostu:
+                            za_lcd.append((sad, *j))
                         print(f"jarvis: {j[0]} -> {j[1]}", flush=True)
 
                     for p in [p for p in za_lcd if p[0] <= sad]:
