@@ -133,7 +133,7 @@ Bela kartica prebacuje računar između **tebe** i **gosta**. Gost je čist Ubun
 - **Ulaz:** prinesi karticu. Oba monitora postanu crna, a za ~5–7 s pojavi se gost. Crno čeka da gost uključi oba ekrana, da se ne vidi QEMU-ov natpis „Display output is not active.“
 - **Izlaz:** prinesi karticu ponovo i odmah si na svom desktopu.
 - **Hitni izlaz:** **Ctrl+Shift+Delete** na bilo kojoj tastaturi ([hitni_izlaz.py](hitni_izlaz.py) čita tastature direktno iz `/dev/input`, pa radi i dok gost drži tastaturu; Jarvisova virtuelna ydotool tastatura se preskače).
-- **Ne može da izađe sam:** prozor je `remote-viewer` u kiosk režimu, tvoj Super taster je isključen dok gost radi, a ako neko ubije prozor, vraća se. U gostu nema Power Off / Restart / Log Out, a i da se ugasi, odmah se podiže nov gost.
+- **Ne može da izađe sam:** prozor je `remote-viewer` u kiosk režimu, sve tvoje GNOME prečice (Super, Ctrl+Alt+T, Alt+Tab...) su isključene dok gost radi ([precice.py](precice.py)), a ako neko ubije prozor, vraća se. U gostu nema Power Off / Restart / Log Out, a i da se ugasi, odmah se podiže nov gost.
 - **Pri prijavi:** gost se pali sam (`~/.config/autostart/leviatan-gost.desktop`), ali **samo ako je Uno priključen**. Bez čitača nemaš ključ, pa te ne zaključava.
 
 ### Fajlovi
@@ -143,6 +143,7 @@ Bela kartica prebacuje računar između **tebe** i **gosta**. Gost je čist Ubun
 | [gost](gost) | `gost instaliraj` / `uredi` / `start [--ako-je-uno]` / `stop` / `status` |
 | [zavesa.py](zavesa.py) | crni prozori na oba monitora dok se gost ne podigne; `--cekaj` preko QMP-a čeka da gost uključi oba ekrana |
 | [hitni_izlaz.py](hitni_izlaz.py) | Ctrl+Shift+Delete → `gost stop` |
+| [precice.py](precice.py) | isključi tvoje GNOME prečice dok radi gost, posle ih vrati iste |
 | [podesi_gosta.sh](podesi_gosta.sh) | jednom u gostu: drugi ekran od početka pokretanja, bez Power Off/Log Out, bez zaključavanja ekrana |
 
 Sve mašine i podešavanja prikaza su u `~/leviatan-vm/` (osnovna slika `baza.qcow2` ~10 GB, ISO 6 GB). `remote-viewer` dobija svoj config folder `~/leviatan-vm/viewer` (raspored monitora i crna pozadina), pa ne dira tvoje ostale aplikacije.
