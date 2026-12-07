@@ -4,6 +4,7 @@ Linije ka Arduinu: "T21:34" i "P1Izvodjac - Pesma" (1 svira, 0 pauza, - nista).
 Sve sto Arduino posalje (npr. ocitane kartice) ispisuje se na stdout.
 Bela kartica je kljuc za zmaja cuvara: dok cuva, dodir misa/tastature zakljuca ekran i uslika kamerom."""
 import os
+import contextlib
 import glob
 import re
 import sqlite3
@@ -87,7 +88,8 @@ def poslednja_adresa(ime):
     najnovija = (0, None)
     for baza in BRAVE_ISTORIJA:
         try:  # immutable: cita i dok Brave drzi bazu; nova adresa stize sa par sekundi zakasnjenja
-            with sqlite3.connect(f"file:{baza}?immutable=1", uri=True) as db:
+            # closing(): "with connect()" samo zavrsava transakciju, ne zatvara bazu (curilo 1 fd/s)
+            with contextlib.closing(sqlite3.connect(f"file:{baza}?immutable=1", uri=True)) as db:
                 red = db.execute("SELECT last_visit_time, url FROM urls WHERE url LIKE ? "
                                  "ORDER BY last_visit_time DESC LIMIT 1", (f"%/watch/{slug}%",)).fetchone()
         except sqlite3.Error:
@@ -274,9 +276,12 @@ assert cuvar_kartica(_c, 1400 + 3900) == ("Niko nije dirao", "cuvao 1h 05m")
 
 def uljez():
     """Zakljucaj ekran i uslikaj kamerom (u pozadini, da LCD petlja ne stane)."""
-    subprocess.run(["gdbus", "call", "--session", "--dest", "org.gnome.ScreenSaver",
-                    "--object-path", "/org/gnome/ScreenSaver", "--method", "org.gnome.ScreenSaver.Lock"],
-                   capture_output=True, timeout=5)
+    try:  # GNOME ume da ne odgovori (npr. ekran vec zakljucan/ugasen); slika ide svejedno
+        subprocess.run(["gdbus", "call", "--session", "--dest", "org.gnome.ScreenSaver",
+                        "--object-path", "/org/gnome/ScreenSaver", "--method", "org.gnome.ScreenSaver.Lock"],
+                       capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"zakljucavanje nije uspelo: {e}", flush=True)
     os.makedirs(SLIKE, exist_ok=True)
     slika = os.path.join(SLIKE, time.strftime("uljez-%Y-%m-%d_%H-%M-%S.jpg"))
     # 20 kadrova da kamera stigne da podesi svetlo; ostaje poslednji
